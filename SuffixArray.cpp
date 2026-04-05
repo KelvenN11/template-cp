@@ -1,119 +1,122 @@
-#include <bits/stdc++.h>
-using namespace std;
+// template from adriel jansen
 
-typedef long long ll;
-typedef unsigned long long ull;
-typedef __int128 lll;
+struct SuffixArray {
+    int n;
+    vector<int> sa, rank_, lcp, inv;
+    vector<vector<int>> sparse;
+    vector<int> lg;
 
-ll gcd(ll a, ll b) {
-    while (b) {
-        a %= b;
-        swap(a, b);
-    }
-    return abs(a);
-}
+    SuffixArray(const string& s) : n(s.size()), sa(n), rank_(n), lcp(n), inv(n) {
+        vector<int> tmp(n);
+        iota(sa.begin(), sa.end(), 0);
+        for (int i = 0; i < n; i++) rank_[i] = s[i];
 
-ll mulmod(ll a, ll b, ll mod) {
-    return (__int128)a * b % mod;
-}
+        auto radix_sort = [&](int k) {
+            int mx = *max_element(rank_.begin(), rank_.end()) + 2;
+            vector<int> cnt(mx, 0), out(n);
+            auto key = [&](int i) { return i + k < n ? rank_[i + k] + 1 : 0; };
+            for (int i = 0; i < n; i++) cnt[key(sa[i])]++;
+            for (int i = 1; i < mx; i++) cnt[i] += cnt[i - 1];
+            for (int i = n - 1; i >= 0; i--) out[--cnt[key(sa[i])]] = sa[i];
+            sa = out;
+            fill(cnt.begin(), cnt.end(), 0);
+            for (int i = 0; i < n; i++) cnt[rank_[sa[i]]]++;
+            for (int i = 1; i < mx; i++) cnt[i] += cnt[i - 1];
+            for (int i = n - 1; i >= 0; i--) out[--cnt[rank_[sa[i]]]] = sa[i];
+            sa = out;
+        };
 
-ll powmod(ll a, ll b, ll mod) {
-    ll res = 1;
-    a %= mod;
-    while (b > 0) {
-        if (b & 1) res = mulmod(res, a, mod);
-        a = mulmod(a, a, mod);
-        b >>= 1;
-    }
-    return res;
-}
-
-bool miller_rabin(ll n, ll a) {
-    if (n % a == 0) return n == a;
-    ll d = n - 1;
-    int r = 0;
-    while (d % 2 == 0) { d /= 2; r++; }
-    ll x = powmod(a, d, n);
-    if (x == 1 || x == n - 1) return true;
-    for (int i = 0; i < r - 1; i++) {
-        x = mulmod(x, x, n);
-        if (x == n - 1) return true;
-    }
-    return false;
-}
-
-bool is_prime(ll n) {
-    if (n < 2) return false;
-    for (ll a : {2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37}) {
-        if (!miller_rabin(n, a)) return false;
-    }
-    return true;
-}
-
-ll pollards_rho(ll n) {
-    if (n % 2 == 0) return 2;
-    if (n <= 3) return n;
-
-    static mt19937_64 rng(chrono::steady_clock::now().time_since_epoch().count());
-
-    while (true) {
-        ll x = rng() % (n - 2) + 2;
-        ll y = x;
-        ll c = rng() % (n - 1) + 1;
-        ll d = 1;
-
-        while (d == 1) {
-            x = (mulmod(x, x, n) + c) % n;
-            y = (mulmod(y, y, n) + c) % n;
-            y = (mulmod(y, y, n) + c) % n;
-            d = gcd(abs(x - y), n);
-        }
-
-        if (d != n) return d;
-        // retry with new c
-    }
-}
-
-void factorize(ll n, vector<ll>& factors) {
-    if (n == 1) return;
-    if (is_prime(n)) {
-        factors.push_back(n);
-        return;
-    }
-    ll d = pollards_rho(n);
-    factorize(d, factors);
-    factorize(n / d, factors);
-}
-
-int main() {
-    ios::sync_with_stdio(false);
-    cin.tie(nullptr);
-
-    int cases;
-    cin >> cases;
-
-    while (cases--) {
-        ll num;
-        cin >> num;
-
-        vector<ll> factors;
-        factorize(num, factors);
-        sort(factors.begin(), factors.end());
-
-        ll bf = 0, ans = 1, cnt = 0;
-        for (ll p : factors) {
-            if (bf != p) {
-                ans *= (cnt + 1);
-                cnt = 1;
-            } else {
-                cnt++;
+        for (int k = 1; k < n; k <<= 1) {
+            radix_sort(k);
+            tmp[sa[0]] = 0;
+            for (int i = 1; i < n; i++) {
+                tmp[sa[i]] = tmp[sa[i - 1]];
+                if (rank_[sa[i]] != rank_[sa[i - 1]] ||
+                    (sa[i] + k < n ? rank_[sa[i] + k] : -1) !=
+                    (sa[i - 1] + k < n ? rank_[sa[i - 1] + k] : -1))
+                    tmp[sa[i]]++;
             }
-            bf = p;
+            rank_ = tmp;
+            if (rank_[sa[n - 1]] == n - 1) break;
         }
-        ans *= (cnt + 1);
 
-        cout << ans << "\n";
+        // Kasai's LCP
+        for (int i = 0; i < n; i++) inv[sa[i]] = i;
+        int h = 0;
+        for (int i = 0; i < n; i++) {
+            if (inv[i] > 0) {
+                int j = sa[inv[i] - 1];
+                while (i + h < n && j + h < n && s[i + h] == s[j + h]) h++;
+                lcp[inv[i]] = h;
+                if (h) h--;
+            } else h = 0;
+        }
+
+        // Sparse table on LCP
+        int k = __lg(max(n, 1ll)) + 1;
+        sparse.assign(k, vector<int>(n));
+        lg.resize(n + 1);
+        for (int i = 2; i <= n; i++) lg[i] = lg[i / 2] + 1;
+        sparse[0] = lcp;
+        for (int j = 1; j < k; j++)
+            for (int i = 0; i + (1 << j) <= n; i++)
+                sparse[j][i] = min(sparse[j - 1][i], sparse[j - 1][i + (1 << (j - 1))]);
     }
 
-    return 0;
-}
+    int rmq(int l, int r) { // min of lcp[l..r]
+        int k = lg[r - l + 1];
+        return min(sparse[k][l], sparse[k][r - (1 << k) + 1]);
+    }
+
+    // LCP of suffixes starting at positions i and j in original string
+    int query_lcp(int i, int j) {
+        if (i == j) return n - i;
+        int u = inv[i], v = inv[j];
+        if (u > v) swap(u, v);
+        return rmq(u + 1, v);
+    }
+
+    // Count distinct substrings
+    long long distinct_substrings() {
+        long long total = (long long)n * (n + 1) / 2;
+        for (int i = 1; i < n; i++) total -= lcp[i];
+        return total;
+    }
+
+    // Longest repeated substring (length, position)
+    pair<int, int> longest_repeated() {
+        int best = 0, pos = 0;
+        for (int i = 1; i < n; i++)
+            if (lcp[i] > best) { best = lcp[i]; pos = sa[i]; }
+        return {best, pos};
+    }
+
+    // Compare substrings s[a..a+la) vs s[b..b+lb) lexicographically
+    // Returns -1, 0, 1
+    int compare(int a, int la, int b, int lb) {
+        int common = query_lcp(a, b);
+        int minlen = min(la, lb);
+        if (common >= minlen) return la < lb ? -1 : la > lb ? 1 : 0;
+        return rank_[a] < rank_[b] ? -1 : 1;
+    }
+
+    // Find all occurrences of pattern p in string (binary search on SA)
+    pair<int, int> find(const string& s, const string& p) {
+        int lo = 0, hi = n;
+        // lower bound
+        while (lo < hi) {
+            int mid = (lo + hi) / 2;
+            if (s.compare(sa[mid], min((int)p.size(), n - sa[mid]), p) < 0) lo = mid + 1;
+            else hi = mid;
+        }
+        int lb = lo;
+        hi = n;
+        // upper bound
+        while (lo < hi) {
+            int mid = (lo + hi) / 2;
+            if (s.compare(sa[mid], min((int)p.size(), n - sa[mid]), p) <= 0) lo = mid + 1;
+            else hi = mid;
+        }
+        return {lb, lo}; // sa[lb..lo) are all matching positions
+    }
+};
